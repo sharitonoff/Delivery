@@ -1,11 +1,11 @@
 <?php
 
-namespace Haritonof;
+namespace Webjob;
 
 /**
  * Класс определения служб доставки по формату трек-номера.
  *
- * @version 2.2.0
+ * @version 3.0.0
  * @author Sergey Haritonof <info@haritonof.site>
  * @copyright 2025 (c) Sergey Haritonof
  */

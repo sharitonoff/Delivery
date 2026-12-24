@@ -1,0 +1,27 @@
+{
+    "name": "webjob/delivery",
+    "description": "PHP library for detecting delivery carriers by tracking number.",
+    "type": "library",
+    "keywords": [
+        "delivery",
+        "shipping",
+        "tracking",
+        "carrier"
+    ],
+    "homepage": "https://github.com/sharitonoff/Delivery",
+    "authors": [
+        {
+            "name": "Sergey Haritonof",
+            "email": "info@haritonof.site"
+        }
+    ],
+    "require": {
+        "php": ">=7.1",
+        "ext-pcre": "*"
+    },
+    "autoload": {
+        "psr-4": {
+            "Webjob\\": "src/"
+        }
+    }
+}
