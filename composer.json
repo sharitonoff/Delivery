@@ -2,6 +2,7 @@
     "name": "webjob/delivery",
     "description": "PHP library for detecting delivery carriers by tracking number.",
     "type": "library",
+    "license": "Apache-2.0",
     "keywords": [
         "delivery",
         "shipping",
