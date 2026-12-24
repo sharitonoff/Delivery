@@ -106,7 +106,7 @@ jobs:
           coverage: pcov
       - run: composer update --no-interaction --prefer-dist --no-progress
       - run: composer coverage
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: delivery-coverage
           path: build/coverage.xml
