@@ -2,559 +2,478 @@
 
 namespace Haritonof;
 
-/*!
-    \brief Класс службы доставки
-  
-    @date 06.03.2025
-    @version 2.0.0
-    @author    Sergey Haritonof <info@haritonof.site>
-    @copyright 2025 (c) Sergey Haritonof
-*/
+/**
+ * Класс определения служб доставки по формату трек-номера.
+ *
+ * @version 2.2.0
+ * @author Sergey Haritonof <info@haritonof.site>
+ * @copyright 2025 (c) Sergey Haritonof
+ */
+class Delivery
+{
+    /**
+     * Единый справочник служб доставки.
+     *
+     * Порядок записей сохраняет прежний порядок результатов getService().
+     * Пустой список patterns означает, что служба доступна по коду,
+     * но не определяется автоматически.
+     *
+     * @var array<string, array{name: string, patterns: list<string>}>
+     */
+    private const SERVICES = [
+        '4px' => [
+            'name' => '4PX Express',
+            'patterns' => ['/^P000000([0-9]{6})$/iu'],
+        ],
+        'cainiao' => [
+            'name' => 'Aliexpress Standard Shipping',
+            'patterns' => [
+                '/^AECA([0-9]{10})RU2$/iu',
+                '/^(ZA)([0-9]{9})LV$/iu',
+                '/^(RV|UA|ZA|ZH|ZN)([0-9]{9})HK$/iu',
+                '/^(LP)([0-9]{14})$/iu',
+            ],
+        ],
+        'amazon' => [
+            'name' => 'Amazon Logistics',
+            'patterns' => ['/^TBA([0-9]{12})$/iu'],
+        ],
+        '8256ru' => [
+            'name' => 'BEL',
+            'patterns' => ['/^BELLY([0-9]{10})YQ$/iu'],
+        ],
+        'boxberry' => [
+            'name' => 'Boxberry',
+            'patterns' => [
+                '/^0000([0-9]{9})$/iu',
+                '/^(ABR|AFOX|AAQ|ALP)([0-9]{9})$/iu',
+            ],
+        ],
+        'chinaems' => [
+            'name' => 'China EMS ePacket',
+            'patterns' => ['/^(A|E|L)([A-Z]{1})([0-9]{9})CN$/iu'],
+        ],
+        'correoargentino' => [
+            'name' => 'Correo Argentino',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})AR$/iu'],
+        ],
+        'dhl' => [
+            'name' => 'DHL Express',
+            'patterns' => [
+                '/^559([0-9]{7})$/iu',
+                '/^228([0-9]{7})$/iu',
+            ],
+        ],
+        'dhlglobalmail' => [
+            'name' => 'DHL Global Mail',
+            'patterns' => ['/^R(S|X)([0-9]{9})DE$/iu'],
+        ],
+        'rusdpd' => [
+            'name' => 'DPD в России',
+            'patterns' => ['/^RU00([0-9]{7})$/iu'],
+        ],
+        'fedex' => [
+            'name' => 'FedEx',
+            'patterns' => [
+                '/^([0-9]{22})$/iu',
+                '/^639([0-9]{9})$/iu',
+            ],
+        ],
+        'iml' => [
+            'name' => 'IML',
+            'patterns' => ['/^([0-9]{13})$/iu'],
+        ],
+        'jnet' => [
+            'name' => 'J-NET',
+            'patterns' => ['/^JNTCU([0-9]{10})YQ$/iu'],
+        ],
+        'joom' => [
+            'name' => 'Joom Logistics',
+            'patterns' => ['/^(ZJ)([0-9]{9})HK$/iu'],
+        ],
+        'mailamericas' => [
+            'name' => 'MailAmericas',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})MH$/iu'],
+        ],
+        'meestexpress' => [
+            'name' => 'Meest Express',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})MG$/iu'],
+        ],
+        'pony' => [
+            'name' => 'Pony Express',
+            'patterns' => ['/^PN([0-9]{8})$/iu'],
+        ],
+        'postnorddk' => [
+            'name' => 'Postnord Denmark',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})DK$/iu'],
+        ],
+        'qwintry' => [
+            'name' => 'Qwintry Logistics',
+            'patterns' => ['/^QR([0-9]{8})$/iu'],
+        ],
+        'sypost' => [
+            'name' => 'SunYou',
+            'patterns' => [
+                '/^SYLLD([0-9]{8})$/iu',
+                '/^SY([0-9]{11})$/iu',
+            ],
+        ],
+        'yanwen' => [
+            'name' => 'YANWEN international express',
+            'patterns' => ['/^(UB|UD|UG|UR|VR)([0-9]{9})YP$/iu'],
+        ],
+        'yuntrack' => [
+            'name' => 'Yun Express',
+            'patterns' => ['/^YT([0-9]{16})$/iu'],
+        ],
+        'evropochta' => [
+            'name' => 'Европочта',
+            'patterns' => ['/^BY([0-9]{12})$/iu'],
+        ],
+        'australiapost' => [
+            'name' => 'Почта Австралии',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})AU$/iu'],
+        ],
+        'austrianpost' => [
+            'name' => 'Почта Австрии',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})AT$/iu'],
+        ],
+        'azerpost' => [
+            'name' => 'Почта Азербайджана',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})AZ$/iu'],
+        ],
+        'albanianpost' => [
+            'name' => 'Почта Албании',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})AL$/iu'],
+        ],
+        'haypost' => [
+            'name' => 'Почта Армении',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})AM$/iu'],
+        ],
+        'belpost' => [
+            'name' => 'Почта Беларуси',
+            'patterns' => ['/^(C|R|U)([A-Z]{1})([0-9]{9})BY$/iu'],
+        ],
+        'bpost' => [
+            'name' => 'Почта Бельгии',
+            'patterns' => ['/^(C|R|U)([A-Z]{1})([0-9]{9})BE$/iu'],
+        ],
+        'bgpost' => [
+            'name' => 'Почта Болгарии',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})BG$/iu'],
+        ],
+        'postaba' => [
+            'name' => 'Почта Боснии и Герцеговины',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})BA$/iu'],
+        ],
+        'brazilcorreios' => [
+            'name' => 'Почта Бразилии',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})BR$/iu'],
+        ],
+        'royalmail' => [
+            'name' => 'Почта Великобритании',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})GB$/iu'],
+        ],
+        'magyarposta' => [
+            'name' => 'Почта Венгрии',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})HU$/iu'],
+        ],
+        'vnpost' => [
+            'name' => 'Почта Вьетнама',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})VN$/iu'],
+        ],
+        'deutschepost' => [
+            'name' => 'Почта Германии',
+            'patterns' => [
+                '/^(C|E)([A-Z]{1})([0-9]{9})DE$/iu',
+                '/^R([A-RT-WYZ]{1})([0-9]{9})DE$/iu',
+            ],
+        ],
+        'hkpost' => [
+            'name' => 'Почта Гонконга',
+            'patterns' => [
+                '/^R([A-Z]{1})([0-9]{9})HK$/iu',
+                '/^Z(B-IK-Z)([0-9]{9})HK$/iu',
+            ],
+        ],
+        'eltacourier' => [
+            'name' => 'Почта Греции',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})GR$/iu'],
+        ],
+        'georgianpost' => [
+            'name' => 'Почта Грузии',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})GE$/iu'],
+        ],
+        'israelpost' => [
+            'name' => 'Почта Израиля',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})IL$/iu'],
+        ],
+        'indonesiaint' => [
+            'name' => 'Почта Индонезии',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})ID$/iu'],
+        ],
+        'anpost' => [
+            'name' => 'Почта Ирландии',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})IE$/iu'],
+        ],
+        'islandicpost' => [
+            'name' => 'Почта Исландии',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})IS$/iu'],
+        ],
+        'correoses' => [
+            'name' => 'Почта Испании',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})ES$/iu'],
+        ],
+        'posteitaliane' => [
+            'name' => 'Почта Италии',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})IT$/iu'],
+        ],
+        'kazpochta' => [
+            'name' => 'Почта Казахстана',
+            'patterns' => ['/^(AP|CO|CP|EE|EL|IA|RR|RW)([0-9]{9})KZ$/iu'],
+        ],
+        'canadapost' => [
+            'name' => 'Почта Канады',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})CA$/iu'],
+        ],
+        'cypruspost' => [
+            'name' => 'Почта Кипра',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})CY$/iu'],
+        ],
+        'kyrgyzpost' => [
+            'name' => 'Почта Киргизстана',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})KG$/iu'],
+        ],
+        'chinapost' => [
+            'name' => 'Почта Китая',
+            'patterns' => ['/^(C|R|U)([A-Z]{1})([0-9]{9})CN$/iu'],
+        ],
+        'colombiapost' => [
+            'name' => 'Почта Колумбии',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})CO$/iu'],
+        ],
+        'latvijaspasts' => [
+            'name' => 'Почта Латвии',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})LV$/iu'],
+        ],
+        'libanpost' => [
+            'name' => 'Почта Ливана',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})LB$/iu'],
+        ],
+        'lietuvospastas' => [
+            'name' => 'Почта Литвы',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})LT$/iu'],
+        ],
+        'luxembourgpost' => [
+            'name' => 'Почта Люксембурга',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})LU$/iu'],
+        ],
+        'madagascarpost' => [
+            'name' => 'Почта Мадагаскара',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})MG$/iu'],
+        ],
+        'malaysiapost' => [
+            'name' => 'Почта Малайзии',
+            'patterns' => ['/^(RQ|UD)([0-9]{9})MY$/iu'],
+        ],
+        'maltapost' => [
+            'name' => 'Почта Мальты',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})MT$/iu'],
+        ],
+        'postemaroc' => [
+            'name' => 'Почта Марокко',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})MA$/iu'],
+        ],
+        'correosmx' => [
+            'name' => 'Почта Мексики',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})MX$/iu'],
+        ],
+        'postamd' => [
+            'name' => 'Почта Молдавии',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})MD$/iu'],
+        ],
+        'mongolpost' => [
+            'name' => 'Почта Монголии',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})MN$/iu'],
+        ],
+        'postnl' => [
+            'name' => 'Почта Нидерландов',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})NL$/iu'],
+        ],
+        'nzpost' => [
+            'name' => 'Почта Новой Зеландии',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})NZ$/iu'],
+        ],
+        'norwaypost' => [
+            'name' => 'Почта Норвегии',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})NO$/iu'],
+        ],
+        'emiratespost' => [
+            'name' => 'Почта ОАЭ',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})AE$/iu'],
+        ],
+        'omanpost' => [
+            'name' => 'Почта Омана',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})OM$/iu'],
+        ],
+        'pakpost' => [
+            'name' => 'Почта Пакистана',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})PK$/iu'],
+        ],
+        'pocztapolska' => [
+            'name' => 'Почта Польши',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})PL$/iu'],
+        ],
+        'ctt' => [
+            'name' => 'Почта Португалии',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})PT$/iu'],
+        ],
+        'ruspost' => [
+            'name' => 'Почта России',
+            'patterns' => [
+                '/^([0-9]{14})$/iu',
+                '/^(C|E|L|R)([A-Z]{1})([0-9]{9})RU$/iu',
+            ],
+        ],
+        'postaromana' => [
+            'name' => 'Почта Румынии',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})RO$/iu'],
+        ],
+        'singaporepost' => [
+            'name' => 'Почта Сингапура',
+            'patterns' => ['/^(L|R)([A-Z]{1})([0-9]{9})SG$/iu'],
+        ],
+        'slovenskaposta' => [
+            'name' => 'Почта Словакии',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})SK$/iu'],
+        ],
+        'postaslovenije' => [
+            'name' => 'Почта Словении',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})SI$/iu'],
+        ],
+        'usps' => [
+            'name' => 'Почта США',
+            'patterns' => ['/^(CF|CH|CJ|CW|EY|EZ|LC|LH|LJ|LK|RU|SX|UA|UJ|UM)([0-9]{9})US$/iu'],
+        ],
+        'tajikpost' => [
+            'name' => 'Почта Таджикистана',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})TJ$/iu'],
+        ],
+        'pttposta' => [
+            'name' => 'Почта Турции',
+            'patterns' => ['/^(C|R|U)([A-Z]{1})([0-9]{9})TR$/iu'],
+        ],
+        'ukrposhta' => [
+            'name' => 'Почта Украины',
+            'patterns' => ['/^R([A-Z]{1})([0-9]{9})UA$/iu'],
+        ],
+        'posti' => [
+            'name' => 'Почта Финляндии',
+            'patterns' => ['/^R([A-Z]{1})([0-9]{9})FI$/iu'],
+        ],
+        'ceskaposta' => [
+            'name' => 'Почта Чехии',
+            'patterns' => ['/^R([A-Z]{1})([0-9]{9})CZ$/iu'],
+        ],
+        'swedenposten' => [
+            'name' => 'Почта Швеции',
+            'patterns' => ['/^R([A-Z]{1})([0-9]{9})SE$/iu'],
+        ],
+        'omniva' => [
+            'name' => 'Почта Эстонии',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})EE$/iu'],
+        ],
+        'koreapost' => [
+            'name' => 'Почта Южной Кореи',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})KR$/iu'],
+        ],
+        'japanpost' => [
+            'name' => 'Почта Японии',
+            'patterns' => ['/^(R)([A-Z]{1})([0-9]{9})JP$/iu'],
+        ],
+        'sber' => [
+            'name' => 'СберЛогистика',
+            'patterns' => ['/^RP([0-9]{9})$/iu'],
+        ],
+        'cdek' => [
+            'name' => 'СДЭК',
+            'patterns' => ['/^1([0-9]{9})$/iu'],
+        ],
+        'dellin' => [
+            'name' => 'Деловые линии',
+            'patterns' => [],
+        ],
+        'cse' => [
+            'name' => 'КурьерСервисЭкспресс',
+            'patterns' => [],
+        ],
+    ];
 
-class Delivery {
+    /**
+     * Нормализует трек-номер и проверяет допустимость его символов.
+     *
+     * Удаляет пробельные символы (в том числе Unicode), приводит латинские
+     * буквы к верхнему регистру и сохраняет ведущие нули строкового номера.
+     * Пустые и недопустимые значения возвращаются как пустая строка.
+     *
+     * @param mixed $track Строковый или целочисленный трек-номер.
+     */
+    public static function normalize($track = ''): string
+    {
+        if (!is_string($track) && !is_int($track)) {
+            return '';
+        }
 
-    public static function getService( $track = '' ): array {
+        $normalized = preg_replace('/[\h\v]+/u', '', (string) $track);
+
+        if ($normalized === null || preg_match('/\A[A-Za-z0-9]+\z/', $normalized) !== 1) {
+            return '';
+        }
+
+        return strtoupper($normalized);
+    }
+
+    /**
+     * Возвращает коды всех служб, форматы которых совпадают с трек-номером.
+     *
+     * Нормализует номер перед определением. Сохраняет прежний порядок
+     * результатов и допускает несколько совпадений.
+     *
+     * @param mixed $track Строковый или целочисленный трек-номер.
+     * @return list<string>
+     */
+    public static function getService($track = ''): array
+    {
+        $track = self::normalize($track);
+
+        if ($track === '') {
+            return [];
+        }
 
         $services = [];
-        // 4PX Express
-        if( preg_match( '/^P000000([0-9]{6})$/iu', $track ) ) {
-            
-            $services[] = '4px';
-        }
-        // Aliexpress Standard Shipping
-        if( preg_match( '/^AECA([0-9]{10})RU2$/iu', $track ) or preg_match( '/^(ZA)([0-9]{9})LV$/iu', $track ) or preg_match( '/^(RV|UA|ZA|ZH|ZN)([0-9]{9})HK$/iu', $track ) or preg_match( '/^(LP)([0-9]{14})$/iu', $track ) ) {
-            
-            $services[] = 'cainiao';
-        }
-        // Amazon Logistics
-        if( preg_match( '/^TBA([0-9]{12})$/iu', $track ) ) {
 
-            $services[] = 'amazon';
-        }
-        // BEL
-        if( preg_match( '/^BELLY([0-9]{10})YQ$/iu', $track ) ) {
-            
-            $services[] = '8256ru';
-        }
-        // Boxberry
-        if( preg_match( '/^0000([0-9]{9})$/iu', $track ) or preg_match( '/^(ABR|AFOX|AAQ|ALP)([0-9]{9})$/iu', $track ) ) {
+        foreach (self::SERVICES as $code => $service) {
+            foreach ($service['patterns'] as $pattern) {
+                if (preg_match($pattern, $track) === 1) {
+                    $services[] = $code;
 
-            $services[] = 'boxberry';
+                    break;
+                }
+            }
         }
-        // China EMS ePacket
-        if( preg_match( '/^(A|E|L)([A-Z]{1})([0-9]{9})CN$/iu', $track ) ) {
-            
-            $services[] = 'chinaems';
-        }
-        // Correo Argentino
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})AR$/iu', $track ) ) {
-            
-            $services[] = 'correoargentino';
-        }
-        // DHL Express
-        if( preg_match( '/^559([0-9]{7})$/iu', $track ) or preg_match( '/^228([0-9]{7})$/iu', $track ) ) {
 
-            $services[] = 'dhl';
-        }
-        // DHL Global Mail
-        if( preg_match( '/^R(S|X)([0-9]{9})DE$/iu', $track ) ) {
-            
-            $services[] = 'dhlglobalmail';
-        }
-        // DPD в России
-        if( preg_match( '/^RU00([0-9]{7})$/iu', $track ) ) {
-
-            $services[] = 'rusdpd';
-        }
-        // FedEx
-        if( preg_match( '/^([0-9]{22})$/iu', $track ) or preg_match( '/^639([0-9]{9})$/iu', $track ) ) {
-            
-            $services[] = 'fedex';
-        }
-        // IML
-        if( preg_match( '/^([0-9]{13})$/iu', $track ) ) {
-
-            $services[] = 'iml';
-        }
-        // J-NET
-        if( preg_match( '/^JNTCU([0-9]{10})YQ$/iu', $track ) ) {
-            
-            $services[] = 'jnet';
-        }
-        // Joom Logistics
-        if( preg_match( '/^(ZJ)([0-9]{9})HK$/iu', $track ) ) {
-            
-            $services[] = 'joom';
-        }
-        // MailAmericas
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})MH$/iu', $track ) ) {
-            
-            $services[] = 'mailamericas';
-        }
-        // Meest Express
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})MG$/iu', $track ) ) {
-            
-            $services[] = 'meestexpress';
-        }
-        // Pony Express
-        if( preg_match( '/^PN([0-9]{8})$/iu', $track ) ) {
-
-            $services[] = 'pony';
-        }
-        // Postnord Denmark
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})DK$/iu', $track ) ) {
-            
-            $services[] = 'postnorddk';
-        }
-        // Qwintry Logistics
-        if( preg_match( '/^QR([0-9]{8})$/iu', $track ) ) {
-
-            $services[] = 'qwintry';
-        }
-        // SunYou
-        if( preg_match( '/^SYLLD([0-9]{8})$/iu', $track ) or preg_match( '/^SY([0-9]{11})$/iu', $track ) ) {
-            
-            $services[] = 'sypost';
-        }
-        // YANWEN international express
-        if( preg_match( '/^(UB|UD|UG|UR|VR)([0-9]{9})YP$/iu', $track ) ) {
-
-            $services[] = 'yanwen';
-        }
-        // Yun Express
-        if( preg_match( '/^YT([0-9]{16})$/iu', $track ) ) {
-
-            $services[] = 'yuntrack';
-        }
-        // Европочта
-        if( preg_match( '/^BY([0-9]{12})$/iu', $track ) ) {
-            
-            $services[] = 'evropochta';
-        }
-        // Почта Австралии
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})AU$/iu', $track ) ) {
-            
-            $services[] = 'australiapost';
-        }
-        // Почта Австрии
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})AT$/iu', $track ) ) {
-            
-            $services[] = 'austrianpost';
-        }
-        // Почта Азербайджана
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})AZ$/iu', $track ) ) {
-            
-            $services[] = 'azerpost';
-        }
-        // Почта Албании
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})AL$/iu', $track ) ) {
-            
-            $services[] = 'albanianpost';
-        }
-        // Почта Армении
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})AM$/iu', $track ) ) {
-            
-            $services[] = 'haypost';
-        }
-        // Почта Беларуси
-        if( preg_match( '/^(C|R|U)([A-Z]{1})([0-9]{9})BY$/iu', $track ) ) {
-            
-            $services[] = 'belpost';
-        }
-        // Почта Бельгии
-        if( preg_match( '/^(C|R|U)([A-Z]{1})([0-9]{9})BE$/iu', $track ) ) {
-            
-            $services[] = 'bpost';
-        }
-        // Почта Болгарии
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})BG$/iu', $track ) ) {
-            
-            $services[] = 'bgpost';
-        }
-        // Почта Боснии и Герцеговины
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})BA$/iu', $track ) ) {
-            
-            $services[] = 'postaba';
-        }
-        // Почта Бразилии
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})BR$/iu', $track ) ) {
-            
-            $services[] = 'brazilcorreios';
-        }
-        // Почта Великобритании
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})GB$/iu', $track ) ) {
-            
-            $services[] = 'royalmail';
-        }
-        // Почта Венгрии
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})HU$/iu', $track ) ) {
-            
-            $services[] = 'magyarposta';
-        }
-        // Почта Вьетнама
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})VN$/iu', $track ) ) {
-            
-            $services[] = 'vnpost';
-        }
-        // Почта Германии
-        if( preg_match( '/^(C|E)([A-Z]{1})([0-9]{9})DE$/iu', $track ) or preg_match( '/^R([A-RT-WYZ]{1})([0-9]{9})DE$/iu', $track ) ) {
-            
-            $services[] = 'deutschepost';
-        }
-        // Почта Гонконга
-        if( preg_match( '/^R([A-Z]{1})([0-9]{9})HK$/iu', $track ) or preg_match( '/^Z(B-IK-Z)([0-9]{9})HK$/iu', $track ) ) {
-            
-            $services[] = 'hkpost';
-        }
-        // Почта Греции
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})GR$/iu', $track ) ) {
-            
-            $services[] = 'eltacourier';
-        }
-        // Почта Грузии
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})GE$/iu', $track ) ) {
-            
-            $services[] = 'georgianpost';
-        }
-        // Почта Израиля
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})IL$/iu', $track ) ) {
-            
-            $services[] = 'israelpost';
-        }
-        // Почта Индонезии
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})ID$/iu', $track ) ) {
-            
-            $services[] = 'indonesiaint';
-        }
-        // Почта Ирландии
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})IE$/iu', $track ) ) {
-            
-            $services[] = 'anpost';
-        }
-        // Почта Исландии
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})IS$/iu', $track ) ) {
-            
-            $services[] = 'islandicpost';
-        }
-        // Почта Испании
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})ES$/iu', $track ) ) {
-            
-            $services[] = 'correoses';
-        }
-        // Почта Италии
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})IT$/iu', $track ) ) {
-            
-            $services[] = 'posteitaliane';
-        }
-        // Почта Казахстана
-        if( preg_match( '/^(AP|CO|CP|EE|EL|IA|RR|RW)([0-9]{9})KZ$/iu', $track ) ) {
-            
-            $services[] = 'kazpochta';
-        }
-        // Почта Канады
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})CA$/iu', $track ) ) {
-            
-            $services[] = 'canadapost';
-        }
-        // Почта Кипра
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})CY$/iu', $track ) ) {
-            
-            $services[] = 'cypruspost';
-        }
-        // Почта Киргизстана
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})KG$/iu', $track ) ) {
-            
-            $services[] = 'kyrgyzpost';
-        }
-        // Почта Китая
-        if( preg_match( '/^(C|R|U)([A-Z]{1})([0-9]{9})CN$/iu', $track ) ) {
-            
-            $services[] = 'chinapost';
-        }
-        // Почта Колумбии
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})CO$/iu', $track ) ) {
-            
-            $services[] = 'colombiapost';
-        }
-        // Почта Латвии
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})LV$/iu', $track ) ) {
-            
-            $services[] = 'latvijaspasts';
-        }
-        // Почта Ливана
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})LB$/iu', $track ) ) {
-            
-            $services[] = 'libanpost';
-        }
-        // Почта Литвы
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})LT$/iu', $track ) ) {
-            
-            $services[] = 'lietuvospastas';
-        }
-        // Почта Люксембурга
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})LU$/iu', $track ) ) {
-            
-            $services[] = 'luxembourgpost';
-        }
-        // Почта Мадагаскара
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})MG$/iu', $track ) ) {
-            
-            $services[] = 'madagascarpost';
-        }
-        // Почта Малайзии
-        if( preg_match( '/^(RQ|UD)([0-9]{9})MY$/iu', $track ) ) {
-            
-            $services[] = 'malaysiapost';
-        }
-        // Почта Мальты
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})MT$/iu', $track ) ) {
-            
-            $services[] = 'maltapost';
-        }
-        // Почта Марокко
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})MA$/iu', $track ) ) {
-            
-            $services[] = 'postemaroc';
-        }
-        // Почта Мексики
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})MX$/iu', $track ) ) {
-
-            $services[] = 'correosmx';
-        }
-        // Почта Молдавии
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})MD$/iu', $track ) ) {
-
-            $services[] = 'postamd';
-        }
-        // Почта Монголии
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})MN$/iu', $track ) ) {
-
-            $services[] = 'mongolpost';
-        }
-        // Почта Нидерландов
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})NL$/iu', $track ) ) {
-            
-            $services[] = 'postnl';
-        }
-        // Почта Новой Зеландии
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})NZ$/iu', $track ) ) {
-            
-            $services[] = 'nzpost';
-        }
-        // Почта Норвегии
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})NO$/iu', $track ) ) {
-            
-            $services[] = 'norwaypost';
-        }
-        // Почта ОАЭ
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})AE$/iu', $track ) ) {
-            
-            $services[] = 'emiratespost';
-        }
-        // Почта Омана
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})OM$/iu', $track ) ) {
-            
-            $services[] = 'omanpost';
-        }
-        // Почта Пакистана
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})PK$/iu', $track ) ) {
-            
-            $services[] = 'pakpost';
-        }
-        // Почта Польши
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})PL$/iu', $track ) ) {
-            
-            $services[] = 'pocztapolska';
-        }
-        // Почта Португалии
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})PT$/iu', $track ) ) {
-            
-            $services[] = 'ctt';
-        }
-        // Почта России
-        if( preg_match( '/^([0-9]{14})$/iu', $track ) or preg_match( '/^(C|E|L|R)([A-Z]{1})([0-9]{9})RU$/iu', $track ) ) {
-
-            $services[] = 'ruspost';
-        }
-        // Почта Румынии
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})RO$/iu', $track ) ) {
-            
-            $services[] = 'postaromana';
-        }
-        // Почта Сингапура
-        if( preg_match( '/^(L|R)([A-Z]{1})([0-9]{9})SG$/iu', $track ) ) {
-            
-            $services[] = 'singaporepost';
-        }
-        // Почта Словакии
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})SK$/iu', $track ) ) {
-            
-            $services[] = 'slovenskaposta';
-        }
-        // Почта Словении
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})SI$/iu', $track ) ) {
-            
-            $services[] = 'postaslovenije';
-        }
-        // Почта США
-        if( preg_match( '/^(CF|CH|CJ|CW|EY|EZ|LC|LH|LJ|LK|RU|SX|UA|UJ|UM)([0-9]{9})US$/iu', $track ) ) {
-
-            $services[] = 'usps';
-        }
-        // Почта Таджикистана
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})TJ$/iu', $track ) ) {
-            
-            $services[] = 'tajikpost';
-        }
-        // Почта Турции
-        if( preg_match( '/^(C|R|U)([A-Z]{1})([0-9]{9})TR$/iu', $track ) ) {
-            
-            $services[] = 'pttposta';
-        }
-        // Почта Украины
-        if( preg_match( '/^R([A-Z]{1})([0-9]{9})UA$/iu', $track ) ) {
-            
-            $services[] = 'ukrposhta';
-        }
-        // Почта Финляндии
-        if( preg_match( '/^R([A-Z]{1})([0-9]{9})FI$/iu', $track ) ) {
-            
-            $services[] = 'posti';
-        }
-        // Почта Чехии
-        if( preg_match( '/^R([A-Z]{1})([0-9]{9})CZ$/iu', $track ) ) {
-            
-            $services[] = 'ceskaposta';
-        }
-        // Почта Швеции
-        if( preg_match( '/^R([A-Z]{1})([0-9]{9})SE$/iu', $track ) ) {
-            
-            $services[] = 'swedenposten';
-        }
-        // Почта Эстонии
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})EE$/iu', $track ) ) {
-            
-            $services[] = 'omniva';
-        }
-        // Почта Южной Кореи
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})KR$/iu', $track ) ) {
-            
-            $services[] = 'koreapost';
-        }
-        // Почта Японии
-        if( preg_match( '/^(R)([A-Z]{1})([0-9]{9})JP$/iu', $track ) ) {
-            
-            $services[] = 'japanpost';
-        }
-        // СберЛогистика
-        if( preg_match( '/^RP([0-9]{9})$/iu', $track ) ) {
-
-            $services[] = 'sber';
-        }
-        // СДЭК
-        if( preg_match( '/^1([0-9]{9})$/iu', $track ) ) {
-
-            $services[] = 'cdek';
-        }
-        
         return $services;
     }
-    
-    public static function getInfo( $code = '' ): string {
 
-        $a = [ '4px'        => '4PX Express',
-               'amazon'     => 'Amazon Logistics',
-               'cainiao'    => 'Aliexpress Standard Shipping',
-               '8256ru'     => 'BEL',
-               'boxberry'   => 'Boxberry',
-               'chinaems'   => 'China EMS ePacket',
-               'correoargentino' => 'Correo Argentino',
-               'dhl'        => 'DHL Express',
-               'dhlglobalmail' => 'DHL Global Mail',
-               'rusdpd'     => 'DPD в России',
-               'fedex'      => 'FedEx',
-               'iml'        => 'IML',
-               'jnet'       => 'J-NET',
-               'joom'       => 'Joom Logistics',
-               'mailamericas' => 'MailAmericas',
-               'meestexpress' => 'Meest Express',
-               'pony'       => 'Pony Express',
-               'postnorddk' => 'Postnord Denmark',
-               'qwintry'    => 'Qwintry Logistics',
-               'sypost'     => 'SunYou',
-               'yanwen'     => 'YANWEN international express',
-               'yuntrack'   => 'Yun Express',
-               'dellin'     => 'Деловые линии',
-               'evropochta' => 'Европочта',
-               'cse'        => 'КурьерСервисЭкспресс',
-               'australiapost' => 'Почта Австралии',
-               'austrianpost' => 'Почта Австрии',
-               'azerpost'   => 'Почта Азербайджана',
-               'albanianpost' => 'Почта Албании',
-               'haypost'    => 'Почта Армении',
-               'belpost'    => 'Почта Беларуси',
-               'bpost'      => 'Почта Бельгии',
-               'bgpost'     => 'Почта Болгарии',
-               'postaba'    => 'Почта Боснии и Герцеговины',
-               'brazilcorreios' => 'Почта Бразилии',
-               'royalmail'  => 'Почта Великобритании',
-               'magyarposta' => 'Почта Венгрии',
-               'vnpost'     => 'Почта Вьетнама',
-               'deutschepost' => 'Почта Германии',
-               'hkpost'     => 'Почта Гонконга',
-               'eltacourier' => 'Почта Греции',
-               'georgianpost' => 'Почта Грузии',
-               'israelpost' => 'Почта Израиля',
-               'indonesiaint' => 'Почта Индонезии',
-               'anpost'     => 'Почта Ирландии',
-               'islandicpost' => 'Почта Исландии',
-               'correoses'  => 'Почта Испании',
-               'posteitaliane' => 'Почта Италии',
-               'kazpochta'  => 'Почта Казахстана',
-               'canadapost' => 'Почта Канады',
-               'cypruspost' => 'Почта Кипра',
-               'kyrgyzpost' => 'Почта Киргизстана',
-               'chinapost'  => 'Почта Китая',
-               'colombiapost' => 'Почта Колумбии',
-               'latvijaspasts' => 'Почта Латвии',
-               'libanpost'  => 'Почта Ливана',
-               'lietuvospastas' => 'Почта Литвы',
-               'luxembourgpost' => 'Почта Люксембурга',
-               'madagascarpost' => 'Почта Мадагаскара',
-               'malaysiapost' => 'Почта Малайзии',
-               'maltapost'  => 'Почта Мальты',
-               'postemaroc' => 'Почта Марокко',
-               'correosmx'  => 'Почта Мексики',
-               'postamd'    => 'Почта Молдавии',
-               'postnl'     => 'Почта Нидерландов',
-               'norwaypost' => 'Почта Норвегии',
-               'ruspost'    => 'Почта России',
-               'singaporepost' => 'Почта Сингапура',
-               'usps'       => 'Почта США',
-               'pttposta'   => 'Почта Турции',
-               'ukrposhta'  => 'Почта Украины',
-               'posti'      => 'Почта Финляндии',
-               'ceskaposta' => 'Почта Чехии',
-               'swedenposten' => 'Почта Швеции',
-               'omniva'     => 'Почта Эстонии',
-               'koreapost'  => 'Почта Южной Кореи',
-               'japanpost'  => 'Почта Японии',
-               'sber'       => 'СберЛогистика',
-               'cdek'       => 'СДЭК',
-               // 1.0.8
-               'mongolpost' => 'Почта Монголии',
-               'nzpost'     => 'Почта Новой Зеландии',
-               'emiratespost' => 'Почта ОАЭ',
-               'omanpost'   => 'Почта Омана',
-               'pakpost'    => 'Почта Пакистана',
-               'pocztapolska' => 'Почта Польши',
-               'ctt'        => 'Почта Португалии',
-               'postaromana' => 'Почта Румынии',
-               'slovenskaposta' => 'Почта Словакии',
-               'postaslovenije' => 'Почта Словении',
-               'tajikpost'  => 'Почта Таджикистана',
-        ];
-        
-        return isset( $a[$code] ) ? $a[$code] : '';
+    /**
+     * Возвращает название службы доставки по её коду.
+     *
+     * Для неизвестного кода возвращает пустую строку.
+     *
+     * @param string $code Код службы доставки.
+     */
+    public static function getInfo($code = ''): string
+    {
+        return self::SERVICES[$code]['name'] ?? '';
     }
 }
