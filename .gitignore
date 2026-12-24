@@ -1,0 +1,33 @@
+# Composer
+/vendor/
+/composer.lock
+/composer.phar
+/auth.json
+
+# PHPUnit and coverage
+/.phpunit.cache/
+/.phpunit.result.cache
+/coverage/
+/build/
+/phpunit.xml
+
+# Static analysis and code style
+/.phpstan-cache/
+/phpstan.neon
+/.php-cs-fixer.cache
+/.php-cs-fixer.php
+
+# Local environment
+/.env
+/.env.*
+!/.env.example
+
+# IDE and editors
+/.idea/
+/.vscode/
+*.swp
+*.swo
+
+# Operating system
+.DS_Store
+Thumbs.db

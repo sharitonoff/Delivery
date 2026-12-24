@@ -17,12 +17,28 @@
         }
     ],
     "require": {
-        "php": ">=7.1",
+        "php": "^8.2",
         "ext-pcre": "*"
     },
     "autoload": {
         "psr-4": {
             "Webjob\\": "src/"
         }
+    },
+    "require-dev": {
+        "friendsofphp/php-cs-fixer": "^3.95",
+        "phpstan/phpstan": "^2.4",
+        "phpunit/phpunit": "^11.5 || ^12.0"
+    },
+    "scripts": {
+        "test": "phpunit",
+        "analyse": "phpstan analyse --no-progress --memory-limit=512M",
+        "lint": "php-cs-fixer fix --dry-run --diff --using-cache=no",
+        "format": "php-cs-fixer fix",
+        "check": [
+            "@test",
+            "@analyse",
+            "@lint"
+        ]
     }
 }

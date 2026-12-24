@@ -1,15 +1,15 @@
 # Delivery
 
-**Версия: 3.0.0**
+**Версия: 4.0.0**
 
-PHP-класс для определения возможных служб доставки по формату трек-номера.
+PHP-библиотека для определения возможных служб доставки по формату трек-номера.
 Не требует внешних зависимостей.
 
-Справочник содержит **90 служб доставки**, из которых **88** поддерживают автоматическое определение по **98** регулярным выражениям. Две службы доступны только по коду.
+Справочник содержит **111 служб доставки**, из которых **92** поддерживают автоматическое определение по **102** регулярным выражениям. Ещё 19 служб доступны только по коду.
 
 ## Требования
 
-- PHP 7.1 или новее (рекомендуется актуальная поддерживаемая версия PHP).
+- PHP 8.2–8.x (ограничение Composer: `^8.2`).
 - Расширение PCRE.
 - Composer — для установки пакета и автоматической загрузки классов (необязательно при ручном подключении).
 
@@ -17,9 +17,43 @@ PHP-класс для определения возможных служб до�
 
 ```text
 Delivery/
+├── .github/
+│   └── workflows/
+│       └── ci.yml
 ├── src/
+│   ├── Data/
+│   │   ├── Carrier.php
+│   │   ├── CarrierMatch.php
+│   │   ├── DetectionResult.php
+│   │   └── S10Details.php
+│   ├── Enums/
+│   │   ├── CarrierType.php
+│   │   ├── MatchType.php
+│   │   ├── PostalServiceType.php
+│   │   └── TrackingFormat.php
+│   ├── Registry/
+│   │   └── CarrierRegistry.php
+│   ├── Resources/
+│   │   ├── Carriers/         # 7 регионов и order.php
+│   │   ├── Lang/             # ru.php, en.php
+│   │   └── countries.php
+│   ├── Services/
+│   │   ├── CarrierCatalogue.php
+│   │   ├── CarrierDetector.php
+│   │   ├── CountryCodes.php
+│   │   └── TrackingNormalizer.php
+│   ├── Validators/
+│   │   └── S10Validator.php
 │   └── Delivery.php
+├── tests/
+│   ├── fixtures/
+│   │   └── tracking.php
+│   └── DeliveryTest.php
+├── .gitignore
+├── .php-cs-fixer.dist.php
 ├── composer.json
+├── phpstan.neon.dist
+├── phpunit.xml.dist
 ├── CHANGELOG.md
 ├── LICENSE
 └── README.md
@@ -39,7 +73,7 @@ composer require webjob/delivery:dev-main
 Для установки стабильной версии вместо ветки `dev-main` используйте ограничение версии после создания соответствующего Git-тега, содержащего `composer.json`:
 
 ```bash
-composer require "webjob/delivery:^3.0"
+composer require "webjob/delivery:^4.0"
 ```
 
 Подключение в обычном PHP-проекте:
@@ -56,7 +90,7 @@ $services = Delivery::getService('RR123456785RU');
 
 ### Ручное подключение (без Composer)
 
-Скачайте репозиторий или поместите файл `src/Delivery.php` в свой проект.
+Скачайте репозиторий или скопируйте **всю папку `src/`** в свой проект, сохранив структуру. Фасад самостоятельно подключает необходимые классы при ручном использовании.
 
 ```php
 use Webjob\Delivery;
@@ -120,15 +154,336 @@ Delivery::normalize('123-4567890');
 
 Допустимые данные — строки и целые числа. Для сохранения ведущих нулей передавайте трек-номер строкой. Пробельные символы удаляются, латинские буквы приводятся к верхнему регистру. Остальные символы, кроме латинских букв и цифр, считаются недопустимыми. Для некорректных значений `normalize()` возвращает пустую строку.
 
+### Работа со справочником и проверка формата
+
+```php
+Delivery::exists('cdek');
+// true
+
+Delivery::getCarrier('cdek');
+// ['code' => 'cdek', 'name' => 'СДЭК', 'autodetect' => true]
+
+Delivery::getCarriers();
+// Список всех 111 служб в порядке справочника.
+
+Delivery::count();
+// 111
+
+Delivery::supportsAutoDetection('dellin');
+// false
+
+Delivery::validate('1234567890', 'cdek');
+// true
+
+Delivery::validate('RR123456785RU', 'cdek');
+// false
+```
+
+Коды служб чувствительны к регистру. Для неизвестных кодов `getCarrier()` возвращает `null`, `exists()` и `supportsAutoDetection()` — `false`. Метод `validate()` возвращает `false`, если код не зарегистрирован, у службы нет правил автоматического определения или номер не соответствует формату.
+
+### Международный формат UPU S10
+
+Идентификатор S10 состоит из 13 символов: двух букв индикатора услуги, восьми цифр серийного номера, контрольной цифры и двух букв кода страны, под чьей ответственностью был выдан номер.
+
+Пример структуры (синтетический номер):
+
+```text
+RR 47312482 9 RU
+```
+
+```php
+Delivery::isS10Format('RR473124828RU');
+// true — структура совпадает, хотя контрольная цифра неверна
+
+Delivery::validateS10('RR473124829RU');
+// true
+
+Delivery::validateS10('RR473124828RU');
+// false
+
+Delivery::calculateS10CheckDigit('47312482');
+// 9
+
+Delivery::calculateS10CheckDigit('00000008');
+// 0
+
+Delivery::calculateS10CheckDigit('123');
+// null
+
+Delivery::parseS10(' rr 473124829 ru ');
+```
+
+Результат разбора:
+
+```php
+[
+    'tracking_number' => 'RR473124829RU',
+    'service_indicator' => 'RR',
+    'serial_number' => '47312482',
+    'check_digit' => 9,
+    'expected_check_digit' => 9,
+    'country_code' => 'RU',
+    'checksum_valid' => true,
+]
+```
+
+При неверной контрольной цифре `parseS10()` всё равно возвращает данные с `checksum_valid = false`. Если структура не соответствует формату S10, результат — `null`. Ведущие нули серийного номера сохраняются; для них передавайте строку.
+
+Контрольная цифра вычисляется на основании восьми цифр серийного номера по алгоритму взвешенного модуля 11 из [UPU S10-12, раздел 5.4](https://www.upu.int/UPU/media/upu/files/postalSolutions/programmesAndServices/standards/S10-12.pdf). Проверка выполняется полностью локально.
+
+`validateS10()` проверяет структуру и контрольную цифру, но не проверяет актуальность или назначение кодов UPU, не определяет страну назначения и не подтверждает существование отправления. Не каждый номер формата A2-N9-A2 является действительно выданным идентификатором S10.
+
+Старые методы `getService()` и `validate()` по-прежнему проверяют только форматы перевозчиков, без обязательной проверки S10. Если приложению нужна дополнительная проверка:
+
+```php
+$track = 'RR473124829RU';
+
+if (Delivery::validate($track, 'ruspost') && Delivery::validateS10($track)) {
+    // Номер соответствует формату службы и контрольной цифре S10.
+}
+```
+
+### Расширенное определение перевозчика
+
+```php
+$result = Delivery::detect('RR473124829RU');
+
+$result->format;        // TrackingFormat::S10
+$result->checksumValid; // true
+$result->toArray();
+```
+
+Ответ (JSON-сериализация DTO):
+
+```json
+{
+    "tracking_number": "RR473124829RU",
+    "format": "s10",
+    "checksum_valid": true,
+    "carriers": [
+        {
+            "code": "ruspost",
+            "name": "Почта России",
+            "match_type": "postal_format"
+        }
+    ]
+}
+```
+
+`detect()` возвращает readonly DTO `Webjob\Data\DetectionResult`. Свойство `carriers` содержит список readonly DTO `CarrierMatch` (включая `Carrier` с метаданными). Формат — enum `TrackingFormat`: `invalid`, `s10`, `numeric`, `alphanumeric`. Для не-S10 номеров контрольная цифра не проверяется (`checksum_valid = null`); для некорректного ввода формат `invalid` и список пуст.
+
+Тип соответствия — enum `MatchType`:
+
+| Значение | Приоритет | Описание |
+| --- | --- | --- |
+| `carrier_pattern` | 3 | Совпадение с заданным форматом перевозчика |
+| `postal_format` | 2 | Совпадение с почтовым правилом и кодом территории S10 |
+| `numeric_length` | 1 | Общий цифровой формат, определяемый только длиной |
+
+Приоритет является эвристикой специфичности правила, а не процентом вероятности или подтверждением принадлежности посылки. При равном приоритете сохраняется порядок исходного справочника. Неверная цифра S10 не исключает кандидатов, но явно отражается в результате. Старый `getService()` сохраняет прежний порядок без ранжирования.
+
+### Расширенный справочник
+
+```php
+use Webjob\Enums\CarrierType;
+
+$carrier = Delivery::getCarrierDetails('ruspost');
+$carrier?->toArray();
+
+Delivery::getCarrierDetailsList(); // list<Carrier>
+Delivery::getByCountry('RU');     // list<Carrier>
+Delivery::getByType(CarrierType::POSTAL);
+Delivery::getByType('postal');
+
+Delivery::getTrackingUrl('ruspost', 'RR473124829RU');
+// https://www.pochta.ru/tracking#RR473124829RU
+```
+
+DTO `Carrier` содержит поля `code`, `name`, `autodetect`, `country`, `type`, `website`, `trackingUrl`, `aliases`, `active`. Метод `toArray()` сериализует `type` в строку, а `trackingUrl` — в ключ `tracking_url`.
+
+- `country` — связанная со службой страна или территория, не страна назначения и не обязательно юридическое место регистрации.
+- `type` — enum `CarrierType`: `postal`, `courier`, `logistics`, `marketplace`, `freight`, `unknown`.
+- Неустановленные сайт, ссылка или статус оставлены `null`, альтернативные названия — пустой массив. `active = true` означает подтверждённую работу службы по открытым официальным сведениям, `false` — историческую службу, не принимающую новые отправления под прежним брендом, `null` — отсутствие подтверждённых сведений. Статус не исключает перевозчика из распознавания старых номеров. Алиасы являются метаданными, а не дополнительными кодами для поиска.
+- `getTrackingUrl()` возвращает ссылку с URL-кодированным трек-номером, если в шаблоне есть `{tracking_number}`, либо проверенную общую страницу отслеживания для ручного ввода. При неизвестной ссылке или недопустимом номере возвращает `null`. Принадлежность номера перевозчику не подтверждается.
+- Существующие 90 записей, их имена, порядок и 98 правил сохранены. Новые записи добавлены в конец; новые форматы могут дать совпадения там, где раньше список был пуст. Сведения проверены выборочно, не для всех старых операторов.
+
+Старые методы `getCarrier()` и `getCarriers()` по-прежнему возвращают массивы с ключами `code`, `name`, `autodetect`.
+
+Исходные ссылки для начального заполнения: [СДЭК](https://www.cdek.ru/ru/tracking/), [Почта России](https://info.pochta.ru/support/popular-questions/tracking/products-location), [публикация Почты о ссылках](https://t.me/s/russianpochta?before=22), [DHL](https://www.dhl.com/de-de/home/tracking.html), [пример интеграции FedEx](https://support.nrgsoft.com/article/142-how-can-i-display-fedex-tracking-data-in-filemaker). Шаблоны не проверялись отправкой реальных трек-номеров.
+
+### Актуализация перевозчиков в 4.0.0
+
+- Добавлена 21 служба. Проверенные форматы: UPS (18 символов с префиксом `1Z`), Evri (16 цифр), InPost (24 цифры), Thailand Post (S10-подобные форматы с префиксом E/R и суффиксом TH).
+- Форматы Evri и InPost определяются только по длине и получают `numeric_length`, а не подтверждённую принадлежность. Например, другие службы также используют 16-значные номера.
+- Для остальных новых служб доступны метаданные, а также официальные страницы отслеживания, где они подтверждены. Регулярные выражения, основанные на пересекающихся или неподтверждённых форматах, не добавлялись. В частности, 14-значный формат DPD пересекается с Почтой России; международный DPD (`dpd`) и DPD в России (`rusdpd`) имеют отдельные записи.
+- Boxberry сохраняется для исторических номеров с `active: false`: новые отправления через прежние пункты Boxberry больше не принимаются после объединения с Яндекс Доставкой. Ссылка ведёт на официальную страницу перехода, а не на трекер старых отправлений.
+- Evri содержит историческое название Hermes UK в `aliases`; для DHL Global Mail добавлено связанное современное название DHL eCommerce. Старые `code` и `name` не переименованы.
+- У международных служб региональные ссылки могут требовать выбор страны, почтовый индекс, вход в аккаунт или иной дополнительный параметр. Для Ozon Доставки публичный трекер не указан.
+
+Примеры (синтетические номера):
+
+```php
+Delivery::getService('1Z123ABC4567890123'); // ['ups']
+Delivery::getService('RR473124829TH');    // ['thailandpost']
+Delivery::getCarrierDetails('evri')?->aliases; // ['Hermes UK', 'Hermes Parcelnet']
+Delivery::getCarrierDetails('boxberry')?->active; // false
+Delivery::getTrackingUrl('5post', '1234567890'); // https://fivepost.ru/tracking/
+```
+
+Источники новых правил: [UPS](https://www.ups.com/us/en/support/tracking-support), [Evri](https://www.evri.com/faqs/receiving-a-parcel/how-do-i-track-my-parcel), [InPost](https://inpost.pl/en/find-parcel), [Thailand Post](https://track.thailandpost.co.th/?lang=en).
+Источники статуса и названий: [переход Boxberry](https://dostavka.yandex.ru/boxberry/), [история Evri](https://www.evri.com/about-us/), [DHL eCommerce](https://ecommerceportal.dhl.com/track/pages/customer/trackItNowPublic.xhtml?locale=en), [формат DPD](https://www.dpd.com/de/en/support/recipients/parcel-tracking/).
+Официальные страницы для остальных обновлённых записей хранятся в `src/Resources/Carriers/`; действительность конкретных отправлений не проверялась.
+
+## Дополнительные возможности 4.0.0
+
+### Локализация RU и EN
+
+```php
+Delivery::getInfo('ruspost');       // Почта России (исходное название)
+Delivery::getInfo('ruspost', 'en'); // Russian Post
+Delivery::getInfo('cdek', 'ru');    // СДЭК
+Delivery::getInfo('cdek', 'en');    // CDEK
+Delivery::getInfo('ruspost', 'en-US'); // Russian Post
+```
+
+Переводы доступны для всех 111 встроенных записей; оригинальные написания международных брендов сохранены там, где перевод не нужен. Регистр и региональный суффикс локали (например, en_US) не имеют значения. Неизвестная локаль и пользовательский перевозчик без перевода возвращают исходное название. Без аргумента локали, в `Carrier::name`, а также в результатах прежних методов сохраняются исходные имена.
+
+### Расширенная проверка S10
+
+```php
+$details = Delivery::parseS10Details('RR473124829RU');
+$details?->serviceType;       // PostalServiceType::REGISTERED_MAIL
+$details?->countryCodeValid;  // true
+$details?->requiresAgreement; // false
+$details?->toArray();
+
+Delivery::validateS10Strict('RR473124829RU'); // true
+Delivery::validateS10Strict('ZZ473124829ZZ'); // false
+Delivery::validateS10('ZZ473124829ZZ');       // true: прежняя проверка цифры
+```
+
+Новый readonly DTO `S10Details` содержит все исходные поля, а также `country_code_valid`, `service_type`, `requires_agreement` и `strict_valid`. Код страны проверяется по списку из 249 назначенных кодов ISO 3166-1 alpha-2, включающему территории. Это не список членов UPU или фактических эмитентов. Категории индикаторов соответствуют таблице 5.6 стандарта [UPU S10-12](https://www.upu.int/UPU/media/upu/files/postalSolutions/programmesAndServices/standards/S10-12.pdf) (редакция 2018): EMS, отслеживаемые, зарегистрированные и страховые письма, M-мешки, международный ответ, товары без клиентского отслеживания, посылки, ECOMPRO, ограниченные и неизвестные категории. Статический список стран основан на данных ISO 3166-1 из пакета iso-codes, только неохраняемые двухбуквенные коды.
+
+Строгая проверка учитывает структуру, контрольную цифру, назначенный код страны и таблицу индикаторов. Внутренние и ограниченные диапазоны исключаются по умолчанию; для осознанной проверки используйте `allowRestricted: true`. Для индикаторов, требующих соглашения (например, EX, LZ, RZ, HZ), выставляется `requires_agreement`; наличие соглашения не проверяется. Статическая проверка не доказывает факт выдачи идентификатора или существование посылки.
+
+`parseS10()`, `validateS10()` и формат прежнего JSON не изменены. Дополнительные сведения доступны в `detect($track)->s10` и `detect($track)->toDetailedArray()` (ключ `s10`, равный null для остальных форматов).
+
+### Поиск, фильтрация и экспорт
+
+```php
+Delivery::search('Hermes');    // list<Carrier>, Evri
+Delivery::search('сдэк');      // list<Carrier>, СДЭК
+Delivery::search('DHL');      // все совпадающие записи
+Delivery::getActiveCarriers();
+Delivery::getInactiveCarriers();
+Delivery::getAutoDetectableCarriers();
+Delivery::getManualCarriers();
+
+$records = Delivery::filterCarriers(
+    country: 'RU',
+    type: CarrierType::COURIER,
+    active: true,
+);
+
+// Такой же фильтр с прежней формой результата (массивы):
+$legacy = Delivery::getCarriers(country: 'RU', type: 'courier', active: true);
+
+$json = Delivery::exportJson('en');
+```
+
+Поиск по части кода, исходного/локализованного названия или алиаса не зависит от регистра (включая кириллицу) и возвращает DTO в порядке справочника без дубликатов. Пустая строка и некорректный запрос возвращают пустой список. `getCarrier()` и `exists()` по-прежнему работают только по точному коду.
+
+В фильтрах `null` означает отсутствие соответствующего ограничения. `active: true` и `active: false` не включают записи с неизвестным статусом. `autodetect` фильтрует наличие правил. JSON содержит расширенное описание (без регулярных выражений), в том числе пользовательские записи, если они зарегистрированы; без локали используются исходные названия.
+
+### Лучшее и массовое определение
+
+```php
+$match = Delivery::detectBest('1Z123ABC4567890123');
+$match?->carrier->code; // ups
+
+Delivery::detectBest('RV123456785HK');   // null: несколько кандидатов
+Delivery::detectBest('1234567890123456'); // null: только цифры
+Delivery::detectBest('RR473124828RU');   // null: неверная контрольная цифра
+
+$results = Delivery::detectBatch([
+    'RR473124829RU',
+    '1Z123ABC4567890123',
+    '',
+]);
+```
+
+`detectBest()` возвращает единственного кандидата только при отсутствии неоднозначности, если номер не чисто цифровой, совпадение не основано только на длине, перевозчик не помечен как неактивный, а для S10 соблюдена строгая проверка. Даже единственное совпадение по формату не гарантирует принадлежность посылки. Это консервативный выбор; для полного списка по-прежнему используйте `detect()` или `getService()`.
+
+`detectBatch()` принимает любой iterable и возвращает список результатов в исходном порядке (по одному на элемент, включая дубликаты и некорректные номера; ключи входного iterable не сохраняются). Сетевых запросов нет. Для очень больших импортов разбивайте данные на порции.
+
+### Пользовательские перевозчики
+
+```php
+Delivery::registerCarrier(
+    code: 'custom',
+    name: 'Custom Express',
+    patterns: ['/^(CUSTOM)[0-9]{10}$/'],
+    country: 'RU',
+    type: CarrierType::COURIER,
+    aliases: ['Example Courier'],
+    active: true,
+);
+
+Delivery::getService('CUSTOM0123456789'); // ['custom']
+Delivery::unregisterCarrier('custom');
+Delivery::resetCustomCarriers(); // удаляет только пользовательские записи
+```
+
+Регистрация необязательна, действует в памяти текущего PHP-процесса и не меняет встроенные файлы. Пользовательские записи добавляются после встроенных; их коды должны быть уникальными, строчными ASCII, не состоять только из цифр. Ошибочные данные или попытка перезаписи существующей службы вызывают `InvalidArgumentException`. Пустой список правил означает ручную службу. `unregisterCarrier()` не может удалить встроенный код, `resetCustomCarriers()` очищает только пользовательские записи.
+
+Регистрируйте регулярные выражения только из доверенной конфигурации приложения, не из пользовательского HTTP-ввода. В долгоживущих процессах (Octane, очереди) регистрируйте их один раз при загрузке приложения; для временной регистрации используйте очистку в finally, не разделяйте изменяемый справочник между арендаторами.
+
+### Структура данных и совместимость
+
+Справочник разделён на PHP-файлы по регионам внутри `src/Resources/Carriers/`. Отдельный `order.php` задаёт прежний глобальный порядок, независимо от региона. Все 111 встроенных записей, 102 правила, метаданные и порядок сохранены без изменения. При ручном подключении достаточно скопировать всю папку `src/`, включая Resources. Внешние зависимости не добавлены.
+
+Для обычных вызовов старых методов поведение сохранено. У `getInfo()` и `getCarriers()` появились необязательные параметры; если проект переопределяет эти статические методы в наследнике Delivery, обновите сигнатуры наследника. `DetectionResult::toArray()` и JSON сохраняют прежний формат; подробный формат выбирается отдельно.
+
 ## Методы
 
 | Метод | Возвращаемый тип | Описание |
 | --- | --- | --- |
 | `getService($track = '')` | `array` | Коды всех служб, подходящих по формату номера |
-| `getInfo($code = '')` | `string` | Название службы или пустая строка |
+| `getInfo($code = '', $locale = null)` | `string` | Исходное или локализованное название |
 | `normalize($track = '')` | `string` | Нормализованный номер или пустая строка |
+| `exists($code = '')` | `bool` | Существует ли служба |
+| `getCarrier($code = '')` | `?array` | Данные службы или `null` |
+| `getCarriers($country = null, $type = null, $active = null, $autodetect = null)` | `array` | Список служб в прежнем формате, с необязательными фильтрами |
+| `count()` | `int` | Количество служб |
+| `supportsAutoDetection($code = '')` | `bool` | Есть ли правила автоматического определения |
+| `validate($track = '', $code = '')` | `bool` | Соответствует ли номер формату указанной службы |
+| `isS10Format($track = '')` | `bool` | Соответствует ли номер структуре S10 |
+| `calculateS10CheckDigit($serialNumber = '')` | `?int` | Контрольная цифра или `null` |
+| `parseS10($track = '')` | `?array` | Разбор структуры и результат проверки цифры |
+| `validateS10($track = '')` | `bool` | Проверка структуры и контрольной цифры S10 |
+| `detect($track = '')` | `DetectionResult` | Расширенный результат определения |
+| `getCarrierDetails($code = '')` | `?Carrier` | DTO службы с метаданными |
+| `getCarrierDetailsList()` | `list<Carrier>` | Расширенный справочник |
+| `getByCountry($country = '')` | `list<Carrier>` | Фильтр по стране или территории |
+| `getByType($type = '')` | `list<Carrier>` | Фильтр по типу службы |
+| `getTrackingUrl($code = '', $track = '')` | `?string` | Ссылка на отслеживание |
 
-Определение происходит локально, по формату номера. Оно не подтверждает существование отправления, не проверяет контрольную цифру и не запрашивает статус доставки у перевозчика.
+Определение перевозчика происходит локально по формату номера. Оно не подтверждает существование отправления и не запрашивает статус доставки. Контрольная цифра S10 проверяется отдельно через `validateS10()`.
+
+| Дополнительный метод | Возвращаемый тип |
+| --- | --- |
+| `parseS10Details($track)` | `?S10Details` |
+| `validateS10Strict($track, $allowRestricted = false)` | `bool` |
+| `detectBest($track)` | `?CarrierMatch` |
+| `detectBatch(iterable $tracks)` | `list<DetectionResult>` |
+| `search($query)` | `list<Carrier>` |
+| `filterCarriers($country, $type, $active, $autodetect)` | `list<Carrier>` |
+| `getActiveCarriers()`, `getInactiveCarriers()` | `list<Carrier>` |
+| `getAutoDetectableCarriers()`, `getManualCarriers()` | `list<Carrier>` |
+| `exportJson($locale = null)` | `string` |
+| `registerCarrier($code, $name, $patterns, $country, $type, $aliases, $active)` | `void` |
+| `unregisterCarrier($code)` | `bool` |
+| `resetCustomCarriers()` | `void` |
 
 ## Список служб доставки
 
@@ -136,7 +491,7 @@ Delivery::normalize('123-4567890');
 2. Aliexpress Standard Shipping (`cainiao`)
 3. Amazon Logistics (`amazon`)
 4. BEL (`8256ru`)
-5. Boxberry (`boxberry`)
+5. Boxberry (`boxberry`) — историческая служба
 6. China EMS ePacket (`chinaems`)
 7. Correo Argentino (`correoargentino`)
 8. DHL Express (`dhl`)
@@ -222,6 +577,60 @@ Delivery::normalize('123-4567890');
 88. Почта Южной Кореи (`koreapost`)
 89. Почта Японии (`japanpost`)
 90. СберЛогистика (`sber`)
+91. UPS (`ups`)
+92. Evri (`evri`)
+93. InPost (`inpost`)
+94. DPD (`dpd`) — только по коду
+95. GLS (`gls`) — только по коду
+96. OnTrac (`ontrac`) — только по коду
+97. UniUni (`uniuni`) — только по коду
+98. Purolator (`purolator`) — только по коду
+99. J&T Express (`jtexpress`) — только по коду
+100. SPX Express Thailand (`spxth`) — только по коду
+101. Flash Express Thailand (`flashexpressth`) — только по коду
+102. SF Express (`sfexpress`) — только по коду
+103. Ninja Van (`ninjavan`) — только по коду
+104. Яндекс Доставка (`yandexdelivery`) — только по коду
+105. 5Post (`5post`) — только по коду
+106. Ozon Доставка (`ozondelivery`) — только по коду
+107. Почта Таиланда (`thailandpost`)
+108. Почта Филиппин (`phlpost`) — только по коду
+109. Почта Саудовской Аравии (`spl`) — только по коду
+110. Почта Швейцарии (`swisspost`) — только по коду
+111. Почта Франции (`laposte`) — только по коду
+
+## Тестирование
+
+Для разработки установите зависимости и запустите PHPUnit:
+
+```bash
+composer install
+composer test
+```
+
+Тесты проверяют нормализацию, публичный API, некорректные данные, множественные совпадения и регрессию на 96 уникальных синтетических примерах исходных форматов (включая отклоняемый исторический пример hkpost с дефисами), а также новые правила UPS, Evri, InPost и Thailand Post, актуализированные метаданные, контрольную цифру S10, расширенное определение, ранжирование, DTO, локализацию, строгую S10-валидацию, поиск, фильтры, JSON-экспорт, массовое определение и регистрацию пользовательских служб. PHPUnit устанавливается только как зависимость для разработки; при использовании пакета в другом проекте он не требуется.
+
+## Проверки качества кода
+
+Установите зависимости разработки:
+
+```bash
+composer update
+```
+
+| Команда | Назначение |
+| --- | --- |
+| `composer test` | PHPUnit |
+| `composer analyse` | PHPStan, уровень 6 |
+| `composer lint` | Проверка стиля PSR-12 без изменения файлов |
+| `composer format` | Автоматическое исправление стиля |
+| `composer check` | Все три проверки: тесты, анализ и стиль |
+
+PHPStan анализирует исходный код в `src/` для минимальной версии PHP 8.2. PHP-CS-Fixer проверяет `src/` и `tests/` с набором правил PSR-12, без рискованных преобразований. Инструменты установлены в `require-dev` и не требуются пользователям библиотеки.
+
+GitHub Actions автоматически запускает проверки при push, pull request и вручную на PHP 8.2, 8.3, 8.4 и 8.5. В каждом задании проверяется Composer-конфигурация, устанавливаются совместимые зависимости и запускаются PHPUnit, PHPStan и PHP-CS-Fixer.
+
+Конфигурация CI находится в `.github/workflows/ci.yml`. Кэш и локальные переопределения конфигурации исключены из Git.
 
 ## Лицензия
 
