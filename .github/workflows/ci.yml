@@ -2,8 +2,10 @@ name: CI
 
 on:
   push:
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -12,38 +14,99 @@ jobs:
   quality:
     name: PHP ${{ matrix.php }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         php: ['8.2', '8.3', '8.4', '8.5']
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-
-      - name: Set up PHP
-        uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
           extensions: dom, mbstring, simplexml, xml, xmlwriter, tokenizer
           tools: composer:v2
           coverage: none
+      - run: composer validate --strict --no-check-lock
+      - run: composer update --no-interaction --prefer-dist --no-progress
+      - run: composer audit
+      - run: composer dump-autoload --optimize --strict-psr --strict-ambiguous
+      - run: composer check
+      - name: PHPStan level 8 (progressive adoption)
+        if: matrix.php == '8.2'
+        continue-on-error: true
+        run: vendor/bin/phpstan analyse --level=8 --no-progress --memory-limit=512M
+      - name: Benchmark smoke test
+        if: matrix.php == '8.2'
+        run: composer benchmark -- 1000
 
-      - name: Validate Composer configuration
-        run: composer validate --strict --no-check-lock
+  lowest:
+    name: Lowest supported development dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: dom, mbstring, simplexml, xml, xmlwriter, tokenizer
+          tools: composer:v2
+          coverage: none
+      - run: composer update --prefer-lowest --prefer-stable --no-interaction --prefer-dist --no-progress
+      - run: composer test
 
-      - name: Install dependencies
-        run: composer update --no-interaction --prefer-dist --no-progress
+  consumer:
+    name: Install runtime-only distribution
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          tools: composer:v2
+          coverage: none
+      - name: Build distribution
+        run: |
+          composer archive --format=zip --dir="$RUNNER_TEMP" --file=delivery
+          mkdir -p "$RUNNER_TEMP/delivery-dist"
+          unzip -q "$RUNNER_TEMP/delivery.zip" -d "$RUNNER_TEMP/delivery-dist"
+          test -f "$RUNNER_TEMP/delivery-dist/src/Delivery/Resources/Carriers/advanced.php"
+          test ! -d "$RUNNER_TEMP/delivery-dist/tests"
+      - name: Install in a clean consumer
+        run: |
+          mkdir -p "$RUNNER_TEMP/delivery-consumer"
+          cd "$RUNNER_TEMP/delivery-consumer"
+          php -r 'echo json_encode(["repositories" => [["type" => "path", "url" => $argv[1], "options" => ["symlink" => false, "versions" => ["webjob/delivery" => "4.1.0"]]], ["packagist.org" => false]], "require" => ["webjob/delivery" => "4.1.0"]], JSON_THROW_ON_ERROR);' "$RUNNER_TEMP/delivery-dist" > composer.json
+          composer update --no-dev --no-interaction --prefer-dist --no-progress
+          composer dump-autoload --classmap-authoritative --strict-psr --strict-ambiguous
+          php "$GITHUB_WORKSPACE/tests/install-smoke.php" "$PWD/vendor/autoload.php"
+      - name: Manual entry point
+        run: php tests/install-smoke.php "$RUNNER_TEMP/delivery-dist/delivery.class.php"
 
-      - name: Run PHPUnit
-        run: composer test
-
-      - name: Run PHPStan
-        run: composer analyse
-
-      - name: Check code style
-        run: composer lint
+  coverage:
+    name: Test coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: dom, mbstring, simplexml, xml, xmlwriter, tokenizer
+          tools: composer:v2
+          coverage: pcov
+      - run: composer update --no-interaction --prefer-dist --no-progress
+      - run: composer coverage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: delivery-coverage
+          path: build/coverage.xml

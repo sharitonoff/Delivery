@@ -4,37 +4,27 @@ declare(strict_types=1);
 
 namespace Webjob;
 
-use Webjob\Data\Carrier;
-use Webjob\Data\CarrierMatch;
-use Webjob\Data\DetectionResult;
-use Webjob\Data\S10Details;
-use Webjob\Enums\CarrierType;
-use Webjob\Registry\CarrierRegistry;
-use Webjob\Services\CarrierCatalogue;
-use Webjob\Services\CarrierDetector;
-use Webjob\Services\TrackingNormalizer;
-use Webjob\Validators\S10Validator;
+use Webjob\Delivery\Data\Carrier;
+use Webjob\Delivery\Data\CarrierMatch;
+use Webjob\Delivery\Data\ChecksumResult;
+use Webjob\Delivery\Data\DetectionOptions;
+use Webjob\Delivery\Data\DetectionResult;
+use Webjob\Delivery\Data\S10Details;
+use Webjob\Delivery\Enums\CarrierType;
+use Webjob\Delivery\Registry\CarrierRegistry;
+use Webjob\Delivery\Services\CarrierCatalogue;
+use Webjob\Delivery\Services\CarrierDetector;
+use Webjob\Delivery\Services\ChecksumService;
+use Webjob\Delivery\Services\TrackingNormalizer;
+use Webjob\Delivery\Validators\S10Validator;
 
-// Preserve manual inclusion of src/Delivery.php without Composer.
-require_once __DIR__ . '/Enums/CarrierType.php';
-require_once __DIR__ . '/Enums/TrackingFormat.php';
-require_once __DIR__ . '/Enums/MatchType.php';
-require_once __DIR__ . '/Enums/PostalServiceType.php';
-require_once __DIR__ . '/Data/Carrier.php';
-require_once __DIR__ . '/Data/CarrierMatch.php';
-require_once __DIR__ . '/Data/S10Details.php';
-require_once __DIR__ . '/Data/DetectionResult.php';
-require_once __DIR__ . '/Services/CountryCodes.php';
-require_once __DIR__ . '/Registry/CarrierRegistry.php';
-require_once __DIR__ . '/Services/TrackingNormalizer.php';
-require_once __DIR__ . '/Validators/S10Validator.php';
-require_once __DIR__ . '/Services/CarrierDetector.php';
-require_once __DIR__ . '/Services/CarrierCatalogue.php';
+// Keep manual inclusion working without Composer.
+require_once __DIR__ . '/compat.php';
 
 /**
  * Класс определения служб доставки по формату трек-номера.
  *
- * @version 4.0.0
+ * @version 4.1.0
  * @author Sergey Haritonof <info@haritonof.site>
  * @copyright 2025 (c) Sergey Haritonof
  */
@@ -118,9 +108,32 @@ class Delivery
         return S10Validator::validateS10($track);
     }
 
-    public static function detect(mixed $track = ''): DetectionResult
+    public static function detect(
+        mixed $track = '',
+        mixed $country = null,
+        bool $enhanced = false,
+    ): DetectionResult {
+        return CarrierDetector::detect($track, $country, $enhanced);
+    }
+
+    public static function detectWithOptions(mixed $track, DetectionOptions $options): DetectionResult
     {
-        return CarrierDetector::detect($track);
+        return CarrierDetector::detectWithOptions($track, $options);
+    }
+
+    public static function inspectChecksum(mixed $track = '', mixed $code = ''): ?ChecksumResult
+    {
+        return ChecksumService::inspect($track, $code);
+    }
+
+    public static function validateChecksum(mixed $track = '', mixed $code = ''): ?bool
+    {
+        return self::inspectChecksum($track, $code)?->isValid();
+    }
+
+    public static function validateAdvanced(mixed $track = '', mixed $code = ''): bool
+    {
+        return CarrierDetector::validate($track, $code, enhanced: true);
     }
 
     public static function parseS10Details(mixed $track = ''): ?S10Details
@@ -133,18 +146,36 @@ class Delivery
         return S10Validator::validateStrict($track, $allowRestricted);
     }
 
-    public static function detectBest(mixed $track = ''): ?CarrierMatch
-    {
-        return CarrierDetector::detectBest($track);
+    public static function detectBest(
+        mixed $track = '',
+        mixed $country = null,
+        bool $enhanced = false,
+    ): ?CarrierMatch {
+        return CarrierDetector::detectBest($track, $country, $enhanced);
     }
 
     /**
      * @param iterable<mixed> $tracks
      * @return list<DetectionResult>
      */
-    public static function detectBatch(iterable $tracks): array
-    {
-        return CarrierDetector::detectBatch($tracks);
+    public static function detectBatch(
+        iterable $tracks,
+        mixed $country = null,
+        bool $enhanced = false,
+    ): array {
+        return CarrierDetector::detectBatch($tracks, $country, $enhanced);
+    }
+
+    /**
+     * @param iterable<mixed> $tracks
+     * @return \Generator<int, DetectionResult>
+     */
+    public static function detectStream(
+        iterable $tracks,
+        mixed $country = null,
+        bool $enhanced = false,
+    ): \Generator {
+        return CarrierDetector::detectStream($tracks, $country, $enhanced);
     }
 
     /** @return list<Carrier> */
@@ -216,6 +247,18 @@ class Delivery
     public static function resetCustomCarriers(): void
     {
         CarrierRegistry::resetCustom();
+    }
+
+    /**
+     * Isolate temporary registrations in synchronous jobs.
+     *
+     * @template T
+     * @param callable(): T $callback
+     * @return T
+     */
+    public static function withCustomCarriers(callable $callback, bool $inherit = false): mixed
+    {
+        return CarrierRegistry::withCustomScope($callback, $inherit);
     }
 
     public static function getCarrierDetails(mixed $code = ''): ?Carrier

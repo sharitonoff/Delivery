@@ -565,4 +565,255 @@ final class DeliveryTest extends TestCase
         self::assertTrue((new \ReflectionClass(DetectionResult::class))->isReadOnly());
         self::assertTrue((new \ReflectionClass(\Webjob\Data\CarrierMatch::class))->isReadOnly());
     }
+
+    public function testCarrierChecksums(): void
+    {
+        foreach ([
+            ['1Z963V54DK46309411', 'ups', 'ups_1z'],
+            ['9212391234567812345670', 'usps', 'usps_impb_pic'],
+            ['93' . str_repeat('0', 24), 'usps', 'usps_impb_pic'],
+            ['986578788855', 'fedex', 'fedex_express_12'],
+            ['RR473124829RU', 'ruspost', 'upu_s10'],
+        ] as [$track, $code, $scheme]) {
+            $checksum = Delivery::inspectChecksum($track, $code);
+            self::assertSame($scheme, $checksum?->scheme);
+            self::assertTrue(Delivery::validateChecksum($track, $code));
+            self::assertSame($checksum?->expected, $checksum?->actual);
+            $offset = $scheme === 'upu_s10' ? 10 : strlen($track) - 1;
+            $wrong = substr_replace($track, (string) (((int) $track[$offset] + 1) % 10), $offset, 1);
+            self::assertFalse(Delivery::validateChecksum($wrong, $code));
+            self::assertFalse(Delivery::inspectChecksum($wrong, $code)?->jsonSerialize()['valid']);
+        }
+
+        self::assertTrue(Delivery::validateChecksum('RR473124829RU', 's10'));
+        self::assertNull(Delivery::validateChecksum('RR473124829RU', 'usps'));
+        self::assertNull(Delivery::validateChecksum('1234567890123456789012', 'fedex'));
+        self::assertNull(Delivery::validateChecksum('1Z963V54DK4630941A', 'ups'));
+        self::assertNull(Delivery::validateChecksum('123', 'unknown'));
+        self::assertNull(Delivery::validateChecksum([], 'ups'));
+        self::assertTrue((new \ReflectionClass(\Webjob\Data\ChecksumResult::class))->isReadOnly());
+    }
+
+    public function testEnhancedDetection(): void
+    {
+        self::assertFalse(Delivery::validate('986578788855', 'fedex'));
+        self::assertTrue(Delivery::validateAdvanced('986578788855', 'fedex'));
+        self::assertContains('fedex', array_column(Delivery::detect('986578788855', enhanced: true)->toArray()['carriers'], 'code'));
+        self::assertTrue(Delivery::validateAdvanced('T1234567890', 'ups'));
+        self::assertTrue(Delivery::validateAdvanced('12345678901234', 'dpd'));
+        self::assertTrue(Delivery::validateAdvanced('ZB473124829HK', 'hkpost'));
+        self::assertFalse(Delivery::validate('ZB473124829HK', 'hkpost'));
+
+        $canada = Delivery::detect('1234567890123456', country: 'ca');
+        self::assertSame(['canadapost'], array_column($canada->toArray()['carriers'], 'code'));
+        self::assertSame([], Delivery::detect('1234567890123456', country: 'ZZ')->carriers);
+        self::assertSame([], Delivery::detect('1234567890123456', country: [])->carriers);
+
+        $usps = Delivery::detect('9212391234567812345670', enhanced: true);
+        self::assertSame('usps', $usps->carriers[0]->carrier->code);
+        self::assertTrue($usps->carriers[0]->checksum?->isValid());
+        self::assertNull($usps->checksumValid);
+        self::assertTrue($usps->toDetailedArray()['carriers'][0]['checksum']['valid']);
+        self::assertSame(['code', 'name', 'match_type'], array_keys($usps->toArray()['carriers'][0]));
+        self::assertSame('fedex', Delivery::detect('9212391234567812345671', enhanced: true)->carriers[0]->carrier->code);
+        self::assertSame('ups', Delivery::detectBest('1Z963V54DK46309411', enhanced: true)?->carrier->code);
+        self::assertNull(Delivery::detectBest('1Z963V54DK46309412', enhanced: true));
+        self::assertNull(Delivery::detectBest('1Z963V54DK4630941A', enhanced: true));
+        self::assertNull(Delivery::detectBest('986578788855', enhanced: true));
+    }
+
+    public function testPatternIndexParity(): void
+    {
+        $tracks = array_column(require __DIR__ . '/fixtures/tracking.php', 0);
+        for ($i = 1; $i <= 500; ++$i) {
+            $length = $i % 35 + 1;
+            $tracks[] = strtoupper(substr(hash('sha256', (string) $i), 0, $length));
+            $tracks[] = substr(str_repeat((string) $i, 35), 0, $length);
+        }
+        foreach ($tracks as $track) {
+            $normalized = Delivery::normalize($track);
+            foreach ([false, true] as $enhanced) {
+                $expected = [];
+                if ($normalized !== '') {
+                    foreach (\Webjob\Registry\CarrierRegistry::rules() as $code => $record) {
+                        $patterns = $enhanced
+                            ? [...$record['patterns'], ...\Webjob\Services\PatternIndex::additionalPatterns($code)]
+                            : $record['patterns'];
+                        foreach ($patterns as $pattern) {
+                            if (preg_match($pattern, $normalized) === 1) {
+                                $expected[] = $code;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (!$enhanced) {
+                    self::assertSame($expected, Delivery::getService($track), $track);
+                }
+                $actual = array_column(Delivery::detect($track, enhanced: $enhanced)->toArray()['carriers'], 'code');
+                sort($expected);
+                sort($actual);
+                self::assertSame($expected, $actual, $track);
+            }
+        }
+    }
+
+    public function testCacheInvalidationAndStream(): void
+    {
+        $carrier = Delivery::getCarrierDetails('ups');
+        self::assertSame($carrier, Delivery::getCarrierDetails('ups'));
+        self::assertSame([], Delivery::getService('XXCUSTOMXX'));
+        try {
+            Delivery::registerCarrier('custom-index', 'Custom index', ['/CUSTOM/']);
+            self::assertSame(['custom-index'], Delivery::getService('XXCUSTOMXX'));
+            self::assertSame('custom-index', Delivery::detect('XXCUSTOMXX', enhanced: true)->carriers[0]->carrier->code);
+            self::assertTrue(Delivery::unregisterCarrier('custom-index'));
+            self::assertSame([], Delivery::getService('XXCUSTOMXX'));
+            Delivery::registerCarrier('custom-index', 'Custom index', ['/CUSTOM/']);
+            self::assertSame(['custom-index'], Delivery::getService('XXCUSTOMXX'));
+        } finally {
+            Delivery::resetCustomCarriers();
+        }
+        self::assertSame([], Delivery::getService('XXCUSTOMXX'));
+
+        $consumed = 0;
+        $tracks = static function () use (&$consumed): iterable {
+            foreach (['986578788855', '986578788855', null] as $track) {
+                ++$consumed;
+                yield 'same' => $track;
+            }
+        };
+        $stream = Delivery::detectStream($tracks(), enhanced: true);
+        self::assertSame(0, $consumed);
+        self::assertSame('986578788855', $stream->current()->trackingNumber);
+        self::assertSame(1, $consumed);
+        $results = iterator_to_array($stream, false);
+        self::assertCount(3, $results);
+        self::assertSame(3, $consumed);
+        self::assertEquals($results[0], $results[1]);
+        self::assertEquals($results, Delivery::detectBatch($tracks(), enhanced: true));
+        self::assertSame(TrackingFormat::INVALID, $results[2]->format);
+    }
+
+    public function testInputLimits(): void
+    {
+        self::assertSame(str_repeat('A', 1024), Delivery::normalize(str_repeat('A', 1024)));
+        self::assertSame('', Delivery::normalize(str_repeat('A', 1025)));
+        self::assertSame('', Delivery::normalize(str_repeat(' ', 16384) . 'A'));
+        self::assertSame('A', Delivery::normalize(str_repeat(' ', 16383) . 'A'));
+    }
+
+    public function testOptionsReasonsAndLegacyAliases(): void
+    {
+        $options = new \Webjob\Delivery\Data\DetectionOptions(
+            country: 'us',
+            activeOnly: true,
+            requireValidChecksum: true,
+        );
+        self::assertSame('US', $options->country);
+        $result = Delivery::detectWithOptions('9212391234567812345670', $options);
+        self::assertInstanceOf(\Webjob\Delivery\Data\DetectionResult::class, $result);
+        self::assertInstanceOf(DetectionResult::class, $result);
+        self::assertCount(1, $result->carriers);
+        self::assertSame('usps', $result->carriers[0]->carrier->code);
+        self::assertContains(\Webjob\Delivery\Enums\MatchReason::CHECKSUM_VALID, $result->carriers[0]->reasons);
+        self::assertContains(\Webjob\Delivery\Enums\MatchReason::COUNTRY_MATCH, $result->carriers[0]->reasons);
+        self::assertContains('pattern_match', $result->toDetailedArray()['carriers'][0]['reasons']);
+        self::assertSame([], Delivery::detectWithOptions('9212391234567812345671', $options)->carriers);
+        self::assertSame([], Delivery::detectWithOptions('12345678901234', $options)->carriers);
+        self::assertSame(CarrierType::POSTAL, \Webjob\Delivery\Enums\CarrierType::POSTAL);
+        self::assertInstanceOf(Carrier::class, Delivery::getCarrierDetails('usps'));
+        $match = Delivery::detect('1Z963V54DK46309411', enhanced: true)->carriers[0];
+        self::assertContains(\Webjob\Delivery\Enums\MatchReason::PREFIX_MATCH, $match->reasons);
+        self::assertContains(\Webjob\Delivery\Enums\MatchReason::LENGTH_MATCH, $match->reasons);
+        self::assertSame(['code', 'name', 'match_type'], array_keys($match->toArray()));
+        self::assertTrue((new \ReflectionClass(\Webjob\Delivery\Data\DetectionOptions::class))->isReadOnly());
+
+        try {
+            new \Webjob\Delivery\Data\DetectionOptions(country: 'ZZ');
+            self::assertTrue(false);
+        } catch (\InvalidArgumentException) {
+            self::assertTrue(true);
+        }
+    }
+
+    public function testScopedRegistryAndPcreLimits(): void
+    {
+        try {
+            Delivery::registerCarrier('outer', 'Outer', ['/OUTER/']);
+            $value = Delivery::withCustomCarriers(static function (): string {
+                self::assertFalse(Delivery::exists('outer'));
+                Delivery::registerCarrier('inner', 'Inner', ['/INNER/'], active: true);
+                self::assertSame(['inner'], Delivery::getService('INNER'));
+                Delivery::withCustomCarriers(static function (): void {
+                    self::assertTrue(Delivery::exists('inner'));
+                    Delivery::registerCarrier('nested', 'Nested');
+                }, inherit: true);
+                self::assertFalse(Delivery::exists('nested'));
+
+                return 'done';
+            });
+            self::assertSame('done', $value);
+            self::assertTrue(Delivery::exists('outer'));
+            self::assertFalse(Delivery::exists('inner'));
+            try {
+                Delivery::withCustomCarriers(static function (): never {
+                    Delivery::registerCarrier('failing', 'Failing');
+                    throw new \RuntimeException('scope');
+                });
+            } catch (\RuntimeException $exception) {
+                self::assertSame('scope', $exception->getMessage());
+            }
+            self::assertTrue(Delivery::exists('outer'));
+            self::assertFalse(Delivery::exists('failing'));
+
+            $backtrack = ini_get('pcre.backtrack_limit');
+            $recursion = ini_get('pcre.recursion_limit');
+            Delivery::registerCarrier('complex', 'Complex', ['/^(A+)+$/']);
+            self::assertFalse(Delivery::validate(str_repeat('A', 500) . 'B', 'complex'));
+            self::assertTrue(Delivery::validate('AAA', 'complex'));
+            self::assertSame($backtrack, ini_get('pcre.backtrack_limit'));
+            self::assertSame($recursion, ini_get('pcre.recursion_limit'));
+            // Historic custom code remains legal; s10 in the checksum API is a scheme identifier.
+            Delivery::registerCarrier('s10', 'Custom name', ['/CUSTOMS10/']);
+            self::assertSame(['s10'], Delivery::getService('CUSTOMS10'));
+            self::assertTrue(Delivery::validateChecksum('RR473124829RU', 's10'));
+        } finally {
+            Delivery::resetCustomCarriers();
+        }
+    }
+
+    public function testCatalogueIntegrity(): void
+    {
+        $records = \Webjob\Delivery\Registry\CarrierRegistry::rules();
+        $advanced = require __DIR__ . '/../src/Delivery/Resources/Carriers/advanced.php';
+        $ru = require __DIR__ . '/../src/Delivery/Resources/Lang/ru.php';
+        $en = require __DIR__ . '/../src/Delivery/Resources/Lang/en.php';
+        self::assertCount(111, $records);
+        self::assertCount(111, $ru);
+        self::assertCount(111, $en);
+        self::assertSame(102, array_sum(array_map(static fn (array $record): int => count($record['patterns']), $records)));
+        self::assertSame(7, array_sum(array_map('count', $advanced)));
+        foreach ($records as $code => $record) {
+            self::assertTrue(isset($ru[$code], $en[$code]));
+            self::assertTrue(preg_match('//u', $ru[$code]) === 1 && preg_match('//u', $en[$code]) === 1);
+            foreach ([...$record['patterns'], ...($advanced[$code] ?? [])] as $pattern) {
+                self::assertTrue(preg_match($pattern, '') !== false, $code);
+            }
+            $carrier = Delivery::getCarrierDetails($code);
+            self::assertNotNull($carrier);
+            if ($carrier->country !== null) {
+                self::assertTrue(\Webjob\Delivery\Services\CountryCodes::contains($carrier->country), $code);
+            }
+            foreach ([$carrier->website, $carrier->trackingUrl] as $url) {
+                if ($url !== null) {
+                    self::assertTrue(filter_var(str_replace('{tracking_number}', 'TEST', $url), FILTER_VALIDATE_URL) !== false, $code);
+                    self::assertTrue(in_array(parse_url($url, PHP_URL_SCHEME), ['http', 'https'], true), $code);
+                }
+            }
+        }
+        foreach (array_keys($advanced) as $code) {
+            self::assertTrue(isset($records[$code]), $code);
+        }
+    }
 }

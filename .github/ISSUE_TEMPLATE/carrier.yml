@@ -1,0 +1,17 @@
+name: Carrier or format request
+description: Propose a supported carrier, format, or metadata correction.
+title: "[Carrier]: "
+body:
+  - type: input
+    id: carrier
+    attributes:
+      label: Carrier name and country
+    validations:
+      required: true
+  - type: textarea
+    id: formats
+    attributes:
+      label: Format and supporting references
+      description: Provide official documentation or public technical specifications and synthetic examples.
+    validations:
+      required: true

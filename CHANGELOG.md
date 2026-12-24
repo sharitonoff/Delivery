@@ -3,6 +3,34 @@
 История значимых изменений пакета `webjob/delivery`.
 Версии указаны в формате MAJOR.MINOR.PATCH.
 
+## 4.1.0
+
+### Publication readiness / Подготовка к публикации
+
+- Isolate canonical classes under `Webjob\Delivery\...` while keeping the facade, legacy aliases and manual entry point.
+- Add readonly `DetectionOptions`, `MatchReason`, and `detectWithOptions()`.
+- Add synchronous `withCustomCarriers()` with exception-safe restoration, custom-regex PCRE budgets, and catalogue integrity tests.
+- Add English/Russian documentation, upgrade notes, security policy, contribution and release guides, examples and repository templates.
+- Add Composer metadata, optimized autoload checks, lowest dependency tests, clean consumer installation, coverage, Dependabot and gated tag-release workflow.
+- Preserve compact JSON and legacy regexes; enhanced detailed output gains reasons. Exact reflected class names now use the canonical namespace. See UPGRADE.md.
+
+### Добавлено
+
+- Проверка контрольных цифр UPU S10, UPS 1Z, USPS PIC (22/26 цифр, 92/93) и FedEx Express (12 цифр); отдельные валидаторы, интерфейс и readonly DTO `ChecksumResult`.
+- Методы `inspectChecksum()`, `validateChecksum()`, `validateAdvanced()`.
+- Необязательные параметры `country` и `enhanced` для `detect()`, `detectBest()`, `detectBatch()`; ранжирование по типу совпадения, контрольной цифре и статусу.
+- Семь форматов в opt-in режиме для UPS, USPS, FedEx, Canada Post, DPD и Hongkong Post (исправление предполагаемого диапазона).
+- Ленивый `detectStream()`, индекс правил по длине и первому символу, кэш метаданных с инвалидацией при изменении реестра.
+- Benchmark, регрессионные тесты индекса и валидаторов, smoke-проверка benchmark в CI.
+
+### Совместимость
+
+- Все 111 встроенных служб и 102 прежних правила, порядок `getService()`, формат `toArray()` и JSON сохранены.
+- Расширенные форматы, фильтр и ранжирование включаются явно; `validate()` сохраняет прежнюю проверку форматов.
+- Введён предел входных данных: 16 384 байта до нормализации и 1024 символа после. Сверхдлинные пользовательские номера теперь отклоняются.
+- Подклассы с переопределёнными методами `detect()`, `detectBest()` и `detectBatch()` должны принять новые необязательные аргументы.
+- PHP 8.2 остаётся минимальной версией. Внешних runtime-зависимостей нет.
+
 ## 4.0.0
 
 ### Добавлено
